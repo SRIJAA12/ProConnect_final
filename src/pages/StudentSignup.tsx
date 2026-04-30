@@ -1,6 +1,7 @@
 // Student Signup/Registration Page
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { studentAPI } from '../services/api';
 import './FacultySignup.css'; // Reuse styling
 
 function StudentSignup() {
@@ -39,23 +40,40 @@ function StudentSignup() {
     
     try {
       const normalizedEmail = email.toLowerCase().trim();
-      const storedAccounts = JSON.parse(localStorage.getItem('studentAccounts') || '[]');
-      const existingAccount = storedAccounts.find((acc: any) => acc.email.toLowerCase() === normalizedEmail);
-      if (existingAccount) {
-        setError('Account already exists. Please login.');
-        return;
+      
+      // Register via backend API
+      try {
+        console.log('Attempting to register student via API:', normalizedEmail);
+        await studentAPI.register(rollNumber, normalizedEmail, password);
+        console.log('API registration successful');
+      } catch (apiError: any) {
+        // If backend returns 409, account already exists — redirect to login
+        if (apiError.response?.status === 409) {
+          setError('Account already exists. Please login instead.');
+          return;
+        }
+        // Network error — fall back to localStorage so offline usage still works
+        if (!apiError.response) {
+          console.log('API unreachable, falling back to localStorage:', apiError.message);
+          const storedAccounts = JSON.parse(localStorage.getItem('studentAccounts') || '[]');
+          const existingAccount = storedAccounts.find((acc: any) => acc.email.toLowerCase() === normalizedEmail);
+          if (existingAccount) {
+            setError('Account already exists. Please login.');
+            return;
+          }
+          storedAccounts.push({ email: normalizedEmail, rollNumber, password, createdAt: new Date().toISOString() });
+          localStorage.setItem('studentAccounts', JSON.stringify(storedAccounts));
+        } else {
+          // Some other API error
+          const msg = apiError.response?.data?.error || 'Registration failed. Please try again.';
+          setError(msg);
+          return;
+        }
       }
 
-      storedAccounts.push({
-        email: normalizedEmail,  // Store normalized email
-        rollNumber,
-        password,
-      });
-      localStorage.setItem('studentAccounts', JSON.stringify(storedAccounts));
-
-      // Store student info in sessionStorage for reference
+      // Store student info in sessionStorage for the form page
       sessionStorage.setItem('studentRollNumber', rollNumber);
-      sessionStorage.setItem('studentEmail', normalizedEmail);  // Store normalized email
+      sessionStorage.setItem('studentEmail', normalizedEmail);
       
       // Navigate to form
       navigate('/student/form');
@@ -67,6 +85,7 @@ function StudentSignup() {
       setLoading(false);
     }
   };
+
 
   return (
     <div className="signup-container">

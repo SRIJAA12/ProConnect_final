@@ -52,9 +52,18 @@ def get_student_self():
         collections = get_collections()
         students = collections['students']
 
+        # Student data is stored inside basic_info; support both top-level and nested lookup
         student = students.find_one({
-            'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},  # Case-insensitive match
-            'email': {'$regex': f'^{email}$', '$options': 'i'}  # Case-insensitive match
+            '$or': [
+                {
+                    'basic_info.roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},
+                    'basic_info.college_mail': {'$regex': f'^{email}$', '$options': 'i'}
+                },
+                {
+                    'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},
+                    'email': {'$regex': f'^{email}$', '$options': 'i'}
+                }
+            ]
         })
 
         if not student:
@@ -113,23 +122,35 @@ def submit_student_form():
         if 'college_mail' in basic_info:
             basic_info['college_mail'] = basic_info['college_mail'].lower().strip()
         
+        # Derive top-level roll_number and email for fast lookups
+        roll_number = basic_info.get('roll_number', '').strip().upper()
+        email = basic_info.get('college_mail', '').lower().strip()
+        
         # Create student object
         student = Student(
             basic_info=basic_info,
             parent_details=data.get('parent_details'),
             siblings=data.get('siblings', []),
-            relatives=data.get('relatives', [])
+            relatives=data.get('relatives', []),
+            roll_number=roll_number,
+            email=email
         )
         
-        # Check for duplicate submission (by roll number)
-        roll_number = data.get('basic_info', {}).get('roll_number')
+        # Check for duplicate submission (by roll number inside basic_info OR top-level)
         if roll_number:
-            existing = students.find_one({'basic_info.roll_number': roll_number})
+            existing = students.find_one({
+                '$or': [
+                    {'basic_info.roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'}},
+                    {'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'}}
+                ]
+            })
             if existing:
                 # Update instead of creating new
-                result = students.update_one(
+                update_data = student.to_dict()
+                update_data['updated_at'] = datetime.utcnow()
+                students.update_one(
                     {'_id': existing['_id']},
-                    {'$set': student.to_dict()}
+                    {'$set': update_data}
                 )
                 return jsonify({
                     'message': 'Form updated successfully',
@@ -172,8 +193,8 @@ def get_all_students(current_user):
         collections = get_collections()
         students = collections['students']
         
-        # Build filter query
-        filter_query = {}
+        # Build filter query — only show submitted forms, not bare signup records
+        filter_query = {'status': {'$ne': 'registered'}}
         
         branch = request.args.get('branch')
         if branch:

@@ -31,7 +31,7 @@ function StudentLogin() {
     }
   }, [location.state]);
 
-  // Function that runs when user clicks "Continue" button
+  // Function that runs when user clicks "Login" button
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -49,34 +49,57 @@ function StudentLogin() {
     
     try {
       const normalizedEmail = email.toLowerCase().trim();
-      const accounts = JSON.parse(localStorage.getItem('studentAccounts') || '[]');
-      const account = accounts.find((acc: any) => acc.email.toLowerCase() === normalizedEmail);
-
-      if (!account) {
-        setError('No student account found. Please sign up first.');
-        return;
-      }
-
-      if (account.password !== password) {
-        setError('Incorrect password. Please try again.');
-        return;
-      }
-
-      // Store login identity for form access
-      sessionStorage.setItem('studentEmail', normalizedEmail);  // Store normalized email
-      sessionStorage.setItem('studentRollNumber', account.rollNumber);
       
-      // Navigate directly to student form after login
+      console.log('Attempting to authenticate student with email:', normalizedEmail);
+      
+      // Authenticate via backend API
+      const response = await studentAPI.authenticate(normalizedEmail, password);
+      
+      console.log('Login successful:', response);
+      
+      const rollNumber = response.student?.rollNumber || '';
+      
+      // Store login session
+      sessionStorage.setItem('studentEmail', normalizedEmail);
+      sessionStorage.setItem('studentRollNumber', rollNumber);
+      
       navigate('/student/form');
       
     } catch (err: any) {
-      console.error('Error:', err);
-      setError('Failed to proceed. Please try again.');
+      console.error('Student login error:', err);
+      
+      const status = err.response?.status;
+      const apiError = err.response?.data?.error;
+
+      if (status === 404) {
+        setError('No student account found. Please sign up first.');
+      } else if (status === 401) {
+        setError(apiError || 'Incorrect password. Please try again.');
+      } else if (status === 400) {
+        setError(apiError || 'Invalid request. Please check your credentials.');
+      } else if (!err.response) {
+        // Network error — fall back to localStorage for offline usage
+        console.log('Backend unreachable, falling back to localStorage');
+        const accounts = JSON.parse(localStorage.getItem('studentAccounts') || '[]');
+        const account = accounts.find((acc: any) => acc.email.toLowerCase() === email.toLowerCase().trim());
+        if (!account) {
+          setError('Cannot reach server and no offline account found. Please try again later.');
+        } else if (account.password !== password) {
+          setError('Incorrect password. Please try again.');
+        } else {
+          sessionStorage.setItem('studentEmail', email.toLowerCase().trim());
+          sessionStorage.setItem('studentRollNumber', account.rollNumber);
+          navigate('/student/form');
+        }
+      } else {
+        setError(apiError || 'Login failed. Please try again.');
+      }
     } finally {
       // Stop loading state
       setLoading(false);
     }
   };
+
 
   const handleSendStudentOTP = async (e: React.FormEvent) => {
     e.preventDefault();

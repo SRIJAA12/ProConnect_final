@@ -17,6 +17,120 @@ from models.faculty import Faculty
 from middleware.auth_middleware import generate_token
 from . import auth_bp
 
+
+# ─── Student Registration ────────────────────────────────────────────────────
+
+@auth_bp.route('/student/register', methods=['POST'])
+@cross_origin()
+def student_register():
+    """
+    Student account registration.
+    Stores ONLY credentials in student_credentials collection.
+    Nothing is written to the students collection until the form is submitted.
+
+    Expected JSON:
+    {
+        "rollNumber": "22BCE001",
+        "email": "student@psgitech.ac.in",
+        "password": "secret123"
+    }
+    """
+    try:
+        data = request.get_json()
+        roll_number = data.get('rollNumber', '').strip().upper()
+        email = data.get('email', '').strip().lower()
+        password = data.get('password', '')
+
+        if not roll_number or not email or not password:
+            return jsonify({'error': 'rollNumber, email and password are required'}), 400
+
+        if len(password) < 6:
+            return jsonify({'error': 'Password must be at least 6 characters long'}), 400
+
+        collections = get_collections()
+        creds_col = collections['student_credentials']
+
+        # Check if credentials already exist for this roll number OR email
+        existing = creds_col.find_one({
+            '$or': [
+                {'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'}},
+                {'email': {'$regex': f'^{email}$', '$options': 'i'}},
+            ]
+        })
+
+        if existing:
+            return jsonify({'error': 'Account already exists. Please login.'}), 409
+
+        # Store ONLY credentials — no student document created yet
+        password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
+        result = creds_col.insert_one({
+            'roll_number': roll_number,
+            'email': email,
+            'password_hash': password_hash,
+            'created_at': datetime.utcnow(),
+        })
+        return jsonify({'message': 'Registration successful', 'student_id': str(result.inserted_id)}), 201
+
+    except Exception as e:
+        print(f"Error in student_register: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+# ─── Student Login ────────────────────────────────────────────────────────────
+
+@auth_bp.route('/student/login', methods=['POST'])
+@cross_origin()
+def student_login():
+    """
+    Student login — authenticates against student_credentials collection.
+
+    Expected JSON:
+    {
+        "email": "student@psgitech.ac.in",
+        "password": "secret123"
+    }
+    """
+    try:
+        data = request.get_json()
+        email = data.get('email', '').strip().lower()
+        password = data.get('password', '')
+
+        if not email or not password:
+            return jsonify({'error': 'Email and password are required'}), 400
+
+        collections = get_collections()
+        creds_col = collections['student_credentials']
+
+        # Find credential record by email
+        credential = creds_col.find_one({
+            'email': {'$regex': f'^{email}$', '$options': 'i'}
+        })
+
+        if not credential:
+            return jsonify({'error': 'No student account found. Please sign up first.'}), 404
+
+        if not bcrypt.checkpw(password.encode('utf-8'), credential['password_hash']):
+            return jsonify({'error': 'Incorrect password. Please try again.'}), 401
+
+        roll_number = credential.get('roll_number', '')
+
+        # Update last login timestamp
+        creds_col.update_one({'_id': credential['_id']}, {'$set': {'last_login': datetime.utcnow()}})
+
+        return jsonify({
+            'message': 'Login successful',
+            'student': {
+                'id': str(credential['_id']),
+                'email': email,
+                'rollNumber': roll_number,
+            }
+        }), 200
+
+    except Exception as e:
+        print(f"Error in student_login: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
 @auth_bp.route('/signup', methods=['POST'])
 @cross_origin()
 def signup():
@@ -378,58 +492,45 @@ def student_forgot_password():
     try:
         data = request.get_json()
         email = data.get('email', '').strip().lower()
-        roll_number = data.get('rollNumber', '').strip().upper()  # Normalize to uppercase and trim
+        roll_number = data.get('rollNumber', '').strip().upper()
 
         if not email or not roll_number:
             return jsonify({'error': 'Email and roll number are required'}), 400
 
         collections = get_collections()
-        students_collection = collections['students']
+        creds_col = collections['student_credentials']
 
-        # Debug: Print search parameters
-        print(f"🔍 Searching for student with email={email}, roll_number={roll_number}")
-        
-        # Query using flat document structure (email and roll_number at top level)
-        student = students_collection.find_one({
-            'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},  # Case-insensitive match
-            'email': {'$regex': f'^{email}$', '$options': 'i'}  # Case-insensitive match
+        print(f"Searching for student credentials: email={email}, roll_number={roll_number}")
+
+        # Look up in student_credentials (where auth data lives)
+        credential = creds_col.find_one({
+            'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},
+            'email': {'$regex': f'^{email}$', '$options': 'i'}
         })
 
-        if not student:
-            # Debug: Show all students that match the email alone
-            print(f"❌ No student found with roll_number={roll_number} AND email={email}")
-            students_with_email = list(students_collection.find({
-                'email': {'$regex': f'^{email}$', '$options': 'i'}
-            }))
-            print(f"📧 Students with email {email}: {len(students_with_email)}")
-            for s in students_with_email:
-                print(f"   - Roll: {s.get('roll_number')}, Email: {s.get('email')}, Name: {s.get('student_name')}")
-            
-            return jsonify({'error': 'No matching student record found'}), 404
+        if not credential:
+            print(f"No credentials found for roll_number={roll_number} AND email={email}")
+            return jsonify({'error': 'No matching student account found'}), 404
 
         otp = str(random.randint(100000, 999999))
         otp_expiry = datetime.utcnow() + timedelta(minutes=10)
 
-        students_collection.update_one(
-            {'_id': student['_id']},
-            {'$set': {
-                'student_reset_otp': otp,
-                'student_otp_expiry': otp_expiry
-            }}
+        creds_col.update_one(
+            {'_id': credential['_id']},
+            {'$set': {'student_reset_otp': otp, 'student_otp_expiry': otp_expiry}}
         )
 
         try:
-            recipient_name = student.get('basic_info', {}).get('student_name', 'Student')
-            print(f"📧 Sending student OTP to {email}...")
-            _send_reset_otp_email(email, recipient_name, otp, 'ProConnect - Student Password Reset OTP')
-            print(f"✅ Student OTP sent to {email}")
+            print(f"Sending student OTP to {email}...")
+            _send_reset_otp_email(email, 'Student', otp, 'ProConnect - Student Password Reset OTP')
+            print(f"Student OTP sent to {email}")
             return jsonify({'message': 'OTP sent successfully to your email.'}), 200
         except Exception as email_error:
-            print(f"⚠️ Failed to send student email: {str(email_error)}")
+            print(f"Failed to send student email: {str(email_error)}")
             return jsonify({'error': f'Unable to send reset email: {str(email_error)}'}), 500
 
     except Exception as e:
-        print(f"❌ Error in student_forgot_password: {str(e)}")
+        print(f"Error in student_forgot_password: {str(e)}")
         return jsonify({'error': f'Server error: {str(e)}'}), 500
 
 
@@ -439,32 +540,33 @@ def student_verify_otp():
     try:
         data = request.get_json()
         email = data.get('email', '').strip().lower()
-        roll_number = data.get('rollNumber', '').strip().upper()  # Normalize to uppercase and trim
+        roll_number = data.get('rollNumber', '').strip().upper()
         otp = data.get('otp', '').strip()
 
         if not email or not roll_number or not otp:
             return jsonify({'error': 'Email, roll number and OTP are required'}), 400
 
         collections = get_collections()
-        students_collection = collections['students']
+        creds_col = collections['student_credentials']
 
-        student = students_collection.find_one({
-            'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},  # Case-insensitive match
-            'email': {'$regex': f'^{email}$', '$options': 'i'}  # Case-insensitive match
+        # Look up in student_credentials
+        credential = creds_col.find_one({
+            'roll_number': {'$regex': f'^{roll_number}$', '$options': 'i'},
+            'email': {'$regex': f'^{email}$', '$options': 'i'}
         })
 
-        if not student:
+        if not credential:
             return jsonify({'error': 'Student account not found. Email or roll number does not match any records.'}), 404
 
-        stored_otp = student.get('student_reset_otp')
-        otp_expiry = student.get('student_otp_expiry')
+        stored_otp = credential.get('student_reset_otp')
+        otp_expiry = credential.get('student_otp_expiry')
 
         if not stored_otp or not otp_expiry:
             return jsonify({'error': 'No OTP found. Please request a new password reset.'}), 400
 
         if datetime.utcnow() > otp_expiry:
-            students_collection.update_one(
-                {'_id': student['_id']},
+            creds_col.update_one(
+                {'_id': credential['_id']},
                 {'$unset': {'student_reset_otp': 1, 'student_otp_expiry': 1}}
             )
             return jsonify({'error': 'OTP has expired. Please request a new password reset.'}), 401
@@ -473,7 +575,7 @@ def student_verify_otp():
             return jsonify({'error': 'Incorrect OTP. Please try again.'}), 401
 
         reset_payload = {
-            'student_id': str(student['_id']),
+            'credential_id': str(credential['_id']),
             'email': email,
             'roll_number': roll_number,
             'type': 'student_password_reset',
@@ -482,8 +584,9 @@ def student_verify_otp():
         }
         reset_token = jwt.encode(reset_payload, Config.JWT_SECRET, algorithm='HS256')
 
-        students_collection.update_one(
-            {'_id': student['_id']},
+        # Clear OTP after use
+        creds_col.update_one(
+            {'_id': credential['_id']},
             {'$unset': {'student_reset_otp': 1, 'student_otp_expiry': 1}}
         )
 

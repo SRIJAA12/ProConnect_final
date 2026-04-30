@@ -131,6 +131,16 @@ export const authAPI = {
 // ============================================================
 
 export const studentAPI = {
+  // Register new student account
+  register: async (rollNumber: string, email: string, password: string) => {
+    const response = await apiClient.post('/auth/student/register', {
+      rollNumber,
+      email: email.toLowerCase().trim(),  // Normalize to lowercase
+      password,
+    });
+    return response.data;
+  },
+
   // Submit student form
   submitForm: async (formData: any) => {
     const response = await apiClient.post('/students/submit', formData);
@@ -158,11 +168,36 @@ export const studentAPI = {
 
   // Get student's own submission by roll number and email
   getSelf: async (rollNumber: string, email: string) => {
+    const params: any = {
+      email: email.toLowerCase().trim(),  // Normalize to lowercase
+    };
+    
+    // Only add roll_number if it's provided (not empty)
+    if (rollNumber && rollNumber.trim()) {
+      params.roll_number = rollNumber;
+    }
+    
     const response = await apiClient.get('/students/self', {
+      params,
+    });
+    return response.data;
+  },
+
+  // Alternative method to find student by email using /students endpoint
+  findByEmail: async (email: string) => {
+    const response = await apiClient.get('/students', {
       params: {
-        roll_number: rollNumber,
         email: email.toLowerCase().trim(),  // Normalize to lowercase
       },
+    });
+    return response.data;
+  },
+
+  // Proper student authentication endpoint
+  authenticate: async (email: string, password: string) => {
+    const response = await apiClient.post('/auth/student/login', {
+      email: email.toLowerCase().trim(),  // Normalize to lowercase
+      password,
     });
     return response.data;
   },

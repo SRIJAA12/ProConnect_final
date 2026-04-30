@@ -38,10 +38,10 @@ def get_db_connection():
         client = MongoClient(Config.MONGODB_URI)
         # Test the connection
         client.admin.command('ping')
-        print("✓ Connected to MongoDB successfully!")
+        print("[OK] Connected to MongoDB successfully!")
         return client[Config.DB_NAME]
     except Exception as e:
-        print(f"✗ Failed to connect to MongoDB: {e}")
+        print(f"[FAIL] Failed to connect to MongoDB: {e}")
         raise
 
 # Initialize database connection
@@ -59,5 +59,6 @@ def get_collections():
     return {
         'faculties': db['faculties'],
         'students': db['students'],
-        'users': db['users']
+        'users': db['users'],
+        'student_credentials': db['student_credentials']
     }

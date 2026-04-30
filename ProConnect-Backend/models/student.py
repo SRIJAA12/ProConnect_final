@@ -6,7 +6,8 @@ from datetime import datetime
 class Student:
     """Student model for MongoDB"""
     
-    def __init__(self, basic_info, parent_details, siblings=None, relatives=None, created_at=None):
+    def __init__(self, basic_info, parent_details, siblings=None, relatives=None, created_at=None,
+                 roll_number=None, email=None):
         """
         Initialize a Student object
         
@@ -16,6 +17,8 @@ class Student:
             siblings: List of siblings in engineering field (optional)
             relatives: List of relatives/contacts in engineering field (optional)
             created_at: Creation timestamp (auto-generated if not provided)
+            roll_number: Top-level roll number for fast lookups (optional, derived from basic_info)
+            email: Top-level college email for fast lookups (optional, derived from basic_info)
         """
         self.basic_info = basic_info
         self.parent_details = parent_details
@@ -24,6 +27,9 @@ class Student:
         self.created_at = created_at or datetime.utcnow()
         self.updated_at = created_at or datetime.utcnow()
         self.status = "submitted"
+        # Top-level fields for fast lookups — derived from basic_info if not provided
+        self.roll_number = roll_number or basic_info.get('roll_number', '')
+        self.email = email or basic_info.get('college_mail', '')
     
     def to_dict(self):
         """Convert Student object to dictionary for MongoDB storage"""
@@ -34,7 +40,10 @@ class Student:
             'relatives': self.relatives,
             'created_at': self.created_at,
             'updated_at': self.updated_at,
-            'status': self.status
+            'status': self.status,
+            # Top-level fields for fast lookups
+            'roll_number': self.roll_number,
+            'email': self.email,
         }
     
     @staticmethod

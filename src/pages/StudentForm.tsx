@@ -418,7 +418,7 @@ function StudentForm() {
       case 3: // Professional Contacts
         if (hasRelativesInIT) {
           for (let i = 0; i < relativesInIT.length; i++) {
-            if (!relativesInIT[i].name || !relativesInIT[i].relationship || !relativesInIT[i].whatsappNumber || !relativesInIT[i].education || !relativesInIT[i].occupationType) {
+            if (!relativesInIT[i].name || !relativesInIT[i].relationship || !relativesInIT[i].whatsappNumber || !relativesInIT[i].education || !relativesInIT[i].occupationType || !relativesInIT[i].email) {
               setError('Please fill all required professional contact details');
               return false;
             }
@@ -1651,13 +1651,14 @@ function StudentForm() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Work Email (Optional)</label>
+                <label className="form-label">Work Email *</label>
                 <input
                   type="email"
                   className="form-input"
                   placeholder="work.email@company.com"
                   value={relative.email || ''}
                   onChange={(e) => updateRelative(index, 'email', e.target.value)}
+                  required
                 />
               </div>
 

@@ -2,6 +2,14 @@
 ProConnect Backend - Main Flask Application
 Flask server with MongoDB integration
 """
+import sys
+# Ensure UTF-8 output on Windows so emoji in log messages don't crash the server
+if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 from config import db, Config
@@ -65,45 +73,48 @@ def method_not_allowed(error):
 def log_request():
     """Log incoming requests"""
     from flask import request
-    print(f"📨 {request.method} {request.path}")
+    print(f">> {request.method} {request.path}")
 
 if __name__ == '__main__':
     """
     Start the Flask development server
-    
+
     For production, use a proper WSGI server like Gunicorn:
     gunicorn -w 4 app:app
     """
     print("=" * 60)
-    print("🚀 ProConnect Backend Starting...")
+    print("ProConnect Backend Starting...")
     print("=" * 60)
-    
+
     if db is None:
-        print("❌ Failed to connect to MongoDB. Please check your connection string.")
-        exit(1)
-    
-    print(f"✓ Database: Connected to '{Config.DB_NAME}'")
-    print(f"✓ Environment: {Config.FLASK_ENV}")
-    print(f"✓ Debug Mode: {app.debug}")
+        print("FAILED to connect to MongoDB. Please check your connection string.")
+        sys.exit(1)
+
+    print(f"[OK] Database: Connected to '{Config.DB_NAME}'")
+    print(f"[OK] Environment: {Config.FLASK_ENV}")
+    print(f"[OK] Debug Mode: {app.debug}")
     print("=" * 60)
-    print(f"🌐 Server running at http://{Config.HOST}:{Config.PORT}")
+    print(f"Server running at http://{Config.HOST}:{Config.PORT}")
     print("=" * 60)
     print("\nAPI Endpoints:")
-    print("  POST   /api/auth/signup              - Faculty signup")
-    print("  POST   /api/auth/login               - Faculty login")
-    print("  POST   /api/auth/verify-token        - Verify JWT token")
-    print("  POST   /api/auth/refresh-token       - Refresh JWT token")
-    print("  POST   /api/students/submit          - Submit student form")
-    print("  GET    /api/students                 - Get all students (faculty only)")
-    print("  GET    /api/students/<id>            - Get single student (faculty only)")
-    print("  PUT    /api/students/<id>            - Update student (faculty only)")
-    print("  DELETE /api/students/<id>            - Delete student (faculty only)")
-    print("  GET    /api/faculty/profile          - Get faculty profile")
-    print("  POST   /api/faculty/change-password  - Change password")
-    print("  GET    /api/faculty/stats            - Get statistics")
-    print("  GET    /api/health                   - Health check")
+    print("  POST   /api/auth/signup                   - Faculty signup")
+    print("  POST   /api/auth/login                    - Faculty login")
+    print("  POST   /api/auth/student/register         - Student signup")
+    print("  POST   /api/auth/student/login            - Student login")
+    print("  POST   /api/auth/verify-token             - Verify JWT token")
+    print("  POST   /api/auth/refresh-token            - Refresh JWT token")
+    print("  POST   /api/students/submit               - Submit student form")
+    print("  GET    /api/students/self                 - Get own student record")
+    print("  GET    /api/students                      - Get all students (faculty)")
+    print("  GET    /api/students/<id>                 - Get single student (faculty)")
+    print("  PUT    /api/students/<id>                 - Update student (faculty)")
+    print("  DELETE /api/students/<id>                 - Delete student (faculty)")
+    print("  GET    /api/faculty/profile               - Get faculty profile")
+    print("  POST   /api/faculty/change-password       - Change password")
+    print("  GET    /api/faculty/stats                 - Get statistics")
+    print("  GET    /api/health                        - Health check")
     print("=" * 60)
-    
+
     app.run(
         host=Config.HOST,
         port=Config.PORT,
